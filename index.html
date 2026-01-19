@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <title>FM Fantasy Draft & Sim 18.0 (Stat-Based)</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        :root {
+            --bg: #0d1117; --card: #1c2128; --accent: #2ea043;
+            --gold: #f1c40f; --silver: #79c0ff; --p1: #1f6feb; --p2: #8957e5; --danger: #f85149;
+        }
+        body { font-family: 'Pretendard', sans-serif; background: var(--bg); color: #c9d1d9; margin: 0; padding: 10px; overflow: hidden; }
+        
+        .container { max-width: 1400px; margin: 0 auto; display: grid; grid-template-columns: 240px 1fr 240px; gap: 15px; height: 98vh; }
+        .hidden { display: none !important; }
+
+        .sidebar { background: var(--card); border-radius: 10px; padding: 12px; border: 1px solid #30363d; display: flex; flex-direction: column; height: 100%; overflow: hidden; }
+        .roster-grid { overflow-y: auto; flex: 1; margin: 10px 0; font-size: 11px; }
+        .slot { background: #0d1117; border: 1px solid #30363d; border-radius: 4px; padding: 6px; margin-bottom: 4px; display: flex; justify-content: space-between; }
+        
+        .main-stage { display: flex; flex-direction: column; gap: 10px; height: 100%; }
+        .auction-header { background: var(--card); padding: 10px 20px; border-radius: 10px; border: 1px solid #30363d; display: flex; justify-content: space-between; align-items: center; }
+        
+        .content-body { display: flex; gap: 15px; height: 520px; align-items: stretch; }
+        .player-card { background: #161b22; border: 1px solid #30363d; border-radius: 12px; width: 350px; flex-shrink: 0; display: flex; flex-direction: column; overflow: hidden; }
+        .card-header { background: #000; height: 120px; display: flex; flex-direction: column; justify-content: center; align-items: center; border-bottom: 1px solid #30363d; position: relative; }
+        .p-silhouette { height: 70px; fill: #555; margin-bottom: 5px; }
+        .p-name-tag { font-size: 18px; font-weight: bold; color: #fff; margin: 0; }
+        
+        .card-stats-grid { display: grid; grid-template-columns: repeat(3, 1fr); background: #30363d; gap: 1px; border-bottom: 1px solid #30363d; }
+        .stat-box { background: #1c2128; padding: 4px 8px; display: flex; justify-content: space-between; }
+        .stat-l { font-size: 10px; color: #8b949e; }
+        .stat-v { font-weight: bold; font-size: 12px; }
+
+        .card-chart-wrap { flex: 1; display: flex; align-items: center; justify-content: center; background: #0d1117; padding: 5px; height: 180px; }
+
+        .live-chat-area { flex: 1; background: #000; border: 1px solid #30363d; border-radius: 12px; display: flex; flex-direction: column; overflow: hidden; }
+        .chat-log { flex: 1; padding: 15px; overflow-y: auto; font-family: monospace; font-size: 12px; color: #00ff41; line-height: 1.6; border-bottom: 1px solid #333; }
+        .control-panel { padding: 10px; background: var(--card); }
+        .timer-display { font-size: 30px; font-weight: bold; text-align: center; color: #fff; margin-bottom: 8px; }
+        .timer-display.emergency { color: var(--danger); text-shadow: 0 0 10px var(--danger); }
+        .bid-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+        .btn-bid { border: none; color: white; padding: 10px; font-weight: bold; cursor: pointer; border-radius: 4px; }
+
+        #match-screen { position: fixed; top:0; left:0; width:100%; height:100%; background:#05070a; z-index:999; display:flex; flex-direction:column; align-items:center; padding:20px; box-sizing:border-box; }
+        .score-board { background:var(--card); width: 100%; max-width: 1000px; border-radius:15px; padding:20px; display:flex; justify-content:space-around; align-items:center; border:1px solid #333; margin-bottom: 15px; }
+        .score-num { font-size:60px; font-weight:bold; color:white; font-family: monospace; }
+        .match-main { display: grid; grid-template-columns: 1fr 300px; gap: 15px; width: 100%; max-width: 1000px; flex: 1; overflow: hidden; }
+        .match-log-large { background:black; border:1px solid #333; border-radius:10px; padding:20px; overflow-y:auto; color:#00ff41; font-family:monospace; font-size:16px; }
+        .match-summary { background:var(--card); border:1px solid #333; border-radius:10px; padding:15px; overflow-y:auto; }
+    </style>
+</head>
+<body>
+
+<div id="auction-container" class="container">
+    <div class="sidebar">
+        <h4 style="color:var(--p1); margin:0;">PLAYER 1 <span id="count-1">0</span>/11</h4>
+        <div id="pts-1" style="font-weight:bold; color:var(--p1); font-size: 20px; margin-bottom:10px;">1000 P</div>
+        <div class="roster-grid" id="roster-1"></div>
+    </div>
+
+    <div class="main-stage">
+        <div class="auction-header">
+            <div id="bid-status" style="font-size:12px; color:var(--gold)">READY</div>
+            <div id="current-price" style="font-size:28px; font-weight:bold; color:var(--gold)">0 P</div>
+            <div style="display:flex; gap:10px;">
+                <button id="start-btn" onclick="initGame()" style="background:var(--accent); color:white; border:none; padding:10px 20px; border-radius:4px; cursor:pointer; font-weight:bold;">경매 시작</button>
+                <button id="auto-btn" onclick="quickAssign()" style="background:var(--p2); color:white; border:none; padding:10px 20px; border-radius:4px; cursor:pointer; font-weight:bold;">자동 배정</button>
+                <button id="sim-btn" onclick="goToMatch()" class="hidden" style="background:var(--gold); color:black; border:none; padding:10px 20px; border-radius:4px; cursor:pointer; font-weight:bold;">경기장으로 이동 →</button>
+            </div>
+        </div>
+
+        <div class="content-body">
+            <div id="player-card" class="player-card hidden">
+                <div class="card-header">
+                    <svg class="p-silhouette" viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 3c1.66 0 3 1.34 3 3s-1.34 3-3 3-3-1.34-3-3 1.34-3 3-3zm0 14.2c-2.5 0-4.71-1.28-6-3.22.03-1.99 4-3.08 6-3.08 1.99 0 5.97 1.09 6 3.08-1.29 1.94-3.5 3.22-6 3.22z"/></svg>
+                    <span id="p-pos" style="color:var(--gold); font-size:10px; font-weight:bold;">-</span>
+                    <h2 id="p-name" class="p-name-tag">-</h2>
+                </div>
+                <div class="card-stats-grid" id="p-stats"></div>
+                <div class="card-chart-wrap"><canvas id="radarChart"></canvas></div>
+            </div>
+
+            <div class="live-chat-area">
+                <div id="chat-log" class="chat-log">> 대기 중...</div>
+                <div id="control-panel" class="control-panel">
+                    <div id="timer-display" class="timer-display">10</div>
+                    <div class="bid-btns">
+                        <button class="btn-bid" style="background:var(--p1)" onclick="bid(1,50)">P1 +50</button>
+                        <button class="btn-bid" style="background:var(--p2)" onclick="bid(2,50)">P2 +50</button>
+                        <button class="btn-bid" style="background:var(--p1)" onclick="bid(1,100)">P1 +100</button>
+                        <button class="btn-bid" style="background:var(--p2)" onclick="bid(2,100)">P2 +100</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div id="unsold-list" style="height:50px; border:1px dashed #444; border-radius:10px; padding:5px; font-size:10px; overflow-x:auto; white-space:nowrap;"></div>
+    </div>
+
+    <div class="sidebar">
+        <h4 style="color:var(--p2); margin:0; text-align:right;">PLAYER 2 <span id="count-2">0</span>/11</h4>
+        <div id="pts-2" style="font-weight:bold; color:var(--p2); font-size: 20px; text-align:right; margin-bottom:10px;">1000 P</div>
+        <div class="roster-grid" id="roster-2"></div>
+    </div>
+</div>
+
+<div id="match-screen" class="hidden">
+    <div class="score-board">
+        <div style="text-align:center;"><div style="color:var(--p1)">P1 SQUAD</div><div id="m-score-1" class="score-num">0</div></div>
+        <div id="m-clock" style="font-size:30px; color:var(--gold);">00'</div>
+        <div style="text-align:center;"><div style="color:var(--p2)">P2 SQUAD</div><div id="m-score-2" class="score-num">0</div></div>
+    </div>
+    <div class="match-main">
+        <div id="match-log-large" class="match-log-large"></div>
+        <div class="match-summary">
+            <h4 style="color:var(--gold); margin:0 0 10px 0;">경기 리포트</h4>
+            <div id="summary-content" style="font-size:13px;"></div>
+        </div>
+    </div>
+    <button id="kick-off-btn" onclick="startDetailedSimulation()" style="background:var(--accent); color:white; border:none; padding:15px 40px; border-radius:10px; font-size:22px; font-weight:bold; cursor:pointer; margin-top:15px;">KICK OFF</button>
+</div>
+
+<script>
+    let players = [], curIdx = 0;
+    let timer = 10, timerInt, curBid = 0, lastBidder = null;
+    let users = { 1: { pts: 1000, roster: [] }, 2: { pts: 1000, roster: [] } };
+    let myChart;
+
+    const names = ["손흥민", "김민재", "이강인", "홀란드", "음바페", "벨링엄", "데브라위너", "사카", "케인", "살라", "반다이크", "로드리", "비니시우스", "무시알라", "포든", "레반도프스키", "그리즈만", "바르베르데", "디아스", "알리송", "에데르송", "노이어"];
+
+    function addLog(msg, color = null) {
+        const chat = document.getElementById('chat-log');
+        chat.innerHTML += `<div style="color:${color || '#00ff41'}">> ${msg}</div>`;
+        chat.scrollTop = chat.scrollHeight;
+    }
+
+    function r() { return Math.floor(Math.random() * 41) + 55; }
+
+    function initGame() {
+        players = names.map((name, i) => {
+            const isGK = i >= 19;
+            const stats = isGK ? 
+                { '반사':r(),'공중':r(),'다이빙':r(),'핸들':r(),'킥력':r(),'위치':r(),'집중':r(),'민첩':r(),'소통':r(),'스로':r(),'점프':r(),'지구':r(),'수비':r(),'침착':r(),'일대':r() } : 
+                { '골결':r(),'속도':r(),'패스':r(),'수비':r(),'드블':r(),'체력':r(),'시야':r(),'개인':r(),'태클':r(),'활동':r(),'몸싸':r(),'위치':r(),'점프':r(),'침착':r(),'중거':r() };
+            return { name, pos: isGK?'GK':['FW','MF','DF'][i%3], stats, mRecord: { goals: 0, assists: 0 } };
+        }).sort(() => Math.random() - 0.5);
+        document.getElementById('start-btn').classList.add('hidden');
+        document.getElementById('auto-btn').classList.add('hidden'); // 게임 시작 시 자동배정 버튼은 숨김 (혹은 유지 가능)
+        document.getElementById('player-card').classList.remove('hidden');
+        nextTurn();
+    }
+
+    /* 추가된 기능: 빠른 진행 (자동 배정) */
+    function quickAssign() {
+        if (players.length === 0) {
+            // 아직 게임 초기화 전이면 선수 생성부터 수행
+            initGame();
+        }
+        
+        clearInterval(timerInt);
+        addLog("⚡ 빠른 진행: 모든 선수를 랜덤으로 배정합니다!", "var(--silver)");
+
+        // 아직 주인을 찾지 못한 선수들 모으기
+        let remainingPlayers = players.slice(curIdx).sort(() => Math.random() - 0.5);
+        
+        // P1 먼저 11명 채우기
+        while (users[1].roster.length < 11 && remainingPlayers.length > 0) {
+            users[1].roster.push(remainingPlayers.shift());
+        }
+        // P2 11명 채우기
+        while (users[2].roster.length < 11 && remainingPlayers.length > 0) {
+            users[2].roster.push(remainingPlayers.shift());
+        }
+        
+        updateRosters();
+        endAuction();
+        document.getElementById('player-card').classList.add('hidden');
+    }
+
+    function nextTurn() {
+        if (users[1].roster.length === 11 && users[2].roster.length === 11) { endAuction(); return; }
+        curBid = 0; lastBidder = null;
+        document.getElementById('current-price').innerText = "0 P";
+        renderCard(players[curIdx]);
+        addLog(`** ${players[curIdx].name} 선수 입찰 시작! **`, "var(--gold)");
+        startTimer();
+    }
+
+    function renderCard(p) {
+        document.getElementById('p-name').innerText = p.name;
+        document.getElementById('p-pos').innerText = p.pos;
+        let sHtml = '';
+        Object.entries(p.stats).forEach(([k,v]) => {
+            let col = v >= 90 ? 'var(--gold)' : (v >= 80 ? 'var(--silver)' : '#8b949e');
+            sHtml += `<div class="stat-box"><span class="stat-l">${k}</span><span class="stat-v" style="color:${col}">${v}</span></div>`;
+        });
+        document.getElementById('p-stats').innerHTML = sHtml;
+        const summary = p.pos === 'GK' ? 
+            [ (p.stats['반사']+p.stats['다이빙'])/2, p.stats['공중'], p.stats['킥력'], p.stats['위치'], p.stats['민첩'] ] :
+            [ p.stats['골결'], p.stats['패스'], p.stats['수비'], p.stats['몸싸'], p.stats['속도'] ];
+        if (myChart) myChart.destroy();
+        myChart = new Chart(document.getElementById('radarChart'), {
+            type: 'radar',
+            data: {
+                labels: p.pos==='GK'?['세이브','공중','배급','안정','민첩']:['공격','기술','수비','피지컬','속도'],
+                datasets: [{ data: summary, backgroundColor: 'rgba(46, 160, 67, 0.4)', borderColor: '#2ea043', borderWidth: 2 }]
+            },
+            options: { scales: { r: { min: 50, max: 100, ticks: { display: false }, grid: { color: '#333' }, pointLabels: { color: '#fff', font: { size: 9 } } } }, plugins: { legend: { display: false } }, maintainAspectRatio: false }
+        });
+    }
+
+    function startTimer() {
+        clearInterval(timerInt); timer = 10;
+        const el = document.getElementById('timer-display');
+        el.classList.remove('emergency');
+        timerInt = setInterval(() => {
+            timer -= 0.1; el.innerText = Math.ceil(timer);
+            if(timer <= 5) el.classList.add('emergency');
+            if(timer <= 0) { clearInterval(timerInt); processWinner(); }
+        }, 100);
+    }
+
+    function bid(u, amt) {
+        if (users[u].roster.length >= 11) { alert("이미 11명을 모두 영입했습니다!"); return; }
+        if (lastBidder === u || users[u].pts < curBid + amt) return;
+        curBid += amt; lastBidder = u; timer = 10;
+        document.getElementById('current-price').innerText = curBid + " P";
+        addLog(`P${u} 입찰: ${curBid}P`, u === 1 ? "var(--p1)" : "var(--p2)");
+    }
+
+    function processWinner() {
+        if (lastBidder) {
+            const p = players[curIdx];
+            users[lastBidder].pts -= curBid;
+            users[lastBidder].roster.push(p);
+            addLog(`** ${p.name} 낙찰! (P${lastBidder}, ${curBid}P) **`, "white");
+            updateRosters();
+            if (users[lastBidder].roster.length === 11) {
+                const other = lastBidder === 1 ? 2 : 1;
+                autoFill(other);
+                endAuction();
+                return;
+            }
+        } else {
+            const p = players[curIdx];
+            const unsoldArea = document.getElementById('unsold-list');
+            unsoldArea.innerHTML += `<span style="display:inline-block; margin: 3px 8px; color:#888; background:#1c2128; padding:2px 6px; border-radius:3px; border:1px solid #333;">${p.name}</span>`;
+        }
+        curIdx++;
+        if (curIdx >= players.length) { endAuction(); } else { nextTurn(); }
+    }
+
+    function autoFill(u) {
+        while (users[u].roster.length < 11 && curIdx < players.length - 1) {
+            curIdx++;
+            users[u].roster.push(players[curIdx]);
+        }
+        updateRosters();
+    }
+
+    function updateRosters() {
+        [1, 2].forEach(u => {
+            document.getElementById(`count-${u}`).innerText = users[u].roster.length;
+            document.getElementById(`pts-${u}`).innerText = users[u].pts + " P";
+            document.getElementById(`roster-${u}`).innerHTML = users[u].roster.map(p => `<div class="slot"><b>${p.pos}</b> <span>${p.name}</span></div>`).join('');
+        });
+    }
+
+    function endAuction() {
+        clearInterval(timerInt);
+        addLog("--- 드래프트 종료! ---", "var(--gold)");
+        document.getElementById('sim-btn').classList.remove('hidden');
+        document.getElementById('control-panel').classList.add('hidden');
+        document.getElementById('auto-btn').classList.add('hidden');
+        document.getElementById('start-btn').classList.add('hidden');
+    }
+
+    function goToMatch() {
+        document.getElementById('auction-container').classList.add('hidden');
+        document.getElementById('match-screen').classList.remove('hidden');
+    }
+
+    async function startDetailedSimulation() {
+        document.getElementById('kick-off-btn').style.display = 'none';
+        const log = document.getElementById('match-log-large');
+        log.innerHTML = "<div>⚽ 경기가 시작되었습니다!</div>";
+        let score = { 1: 0, 2: 0 };
+
+        for (let min = 1; min <= 90; min++) {
+            document.getElementById('m-clock').innerText = min + "'";
+            if (Math.random() < 0.15) {
+                let attSide = Math.random() < 0.5 ? 1 : 2;
+                let defSide = attSide === 1 ? 2 : 1;
+                let attTeam = users[attSide].roster;
+                let defTeam = users[defSide].roster;
+
+                if (attTeam.length > 0 && defTeam.length > 0) {
+                    let attackers = attTeam.filter(p => p.pos === 'FW');
+                    if (attackers.length === 0 || Math.random() < 0.3) attackers = attTeam;
+                    let shooter = attackers[Math.floor(Math.random() * attackers.length)];
+                    let avgDef = defTeam.reduce((a, b) => a + (b.stats['수비'] || 0), 0) / defTeam.length;
+                    let gk = defTeam.find(p => p.pos === 'GK') || { stats: { '반사': 60 }, name: "골키퍼" };
+                    let gkPower = (gk.stats['반사'] + (gk.stats['다이빙'] || 60)) / 2;
+                    let shootPower = shooter.stats['골결'] || 70;
+                    let defensePower = (avgDef * 0.4) + (gkPower * 0.6);
+                    let goalProb = 0.12 + (shootPower - defensePower) * 0.005;
+
+                    if (Math.random() < goalProb) {
+                        score[attSide]++;
+                        shooter.mRecord.goals++;
+                        let passers = attTeam.filter(p => p.name !== shooter.name);
+                        let assistTxt = "";
+                        if (passers.length > 0) {
+                            let asst = passers.sort((a,b) => (b.stats['패스']||0) - (a.stats['패스']||0)).slice(0, 5);
+                            let finalAsst = asst[Math.floor(Math.random()*asst.length)];
+                            finalAsst.mRecord.assists++;
+                            assistTxt = ` (도움: ${finalAsst.name})`;
+                        }
+                        log.innerHTML += `<div style="color:var(--gold)">[${min}'] ⚽ GOAL!! P${attSide} ${shooter.name}${assistTxt}</div>`;
+                        document.getElementById(`m-score-${attSide}`).innerText = score[attSide];
+                    } else {
+                        if (Math.random() < 0.5) log.innerHTML += `<div>[${min}'] P${attSide} ${shooter.name}의 슛, ${gk.name}의 선방!</div>`;
+                        else log.innerHTML += `<div>[${min}'] P${attSide} ${shooter.name}의 슈팅이 빗나갑니다.</div>`;
+                    }
+                }
+                log.scrollTop = log.scrollHeight;
+                await new Promise(r => setTimeout(r, 400));
+            }
+            await new Promise(r => setTimeout(r, 60));
+        }
+        log.innerHTML += `<div style="color:var(--accent); font-weight:bold;">[종료] 최종 스코어 ${score[1]}:${score[2]}</div>`;
+        showSummary();
+    }
+
+    function showSummary() {
+        let h = "";
+        [1, 2].forEach(u => {
+            h += `<p style="color:var(--p${u}); font-weight:bold;">PLAYER ${u} 기록</p>`;
+            let records = users[u].roster.filter(p => p.mRecord.goals > 0 || p.mRecord.assists > 0);
+            if (records.length === 0) h += "<div>기록 없음</div>";
+            records.forEach(p => h += `<div>${p.name}: ${p.mRecord.goals}골 ${p.mRecord.assists}도움</div>`);
+        });
+        document.getElementById('summary-content').innerHTML = h;
+    }
+</script>
+</body>
+</html>
